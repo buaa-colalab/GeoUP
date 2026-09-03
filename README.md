@@ -10,15 +10,14 @@
     <br>
     Ya Yang<sup>2</sup>&emsp;
     Naiyan Wang&emsp;
-    Si Liu<sup>1,&dagger;</sup>
+    Si Liu<sup>1</sup>
 </div>
 <div>
     <sup>1</sup>Beihang University&emsp;
     <sup>2</sup>Beijing University of Posts and Telecommunications
 </div>
 <div>
-    <sup>*</sup>Equal contribution&emsp;
-    <sup>&dagger;</sup>Corresponding author
+    <sup>*</sup>Equal contribution
 </div>
 
 <div>
@@ -298,14 +297,14 @@ Existing maps are skipped, so generation can be resumed. Use `--overwrite` to re
 
 ### Model Preparation
 
-The released checkpoints are hosted in the [GeoUP Hugging Face repository](https://huggingface.co/s1lencexw/GeoUP/tree/main). Stage 1 checkpoints initialize the geometry backbone, depth head, and camera head for training; Stage 2 checkpoints are the final models used for evaluation.
+The released checkpoints are hosted in the [GeoUP Hugging Face repository](https://huggingface.co/s1lencexw/GeoUP/tree/main). **GeoUP Pretrain Ckpts** provide the initialization of the geometry backbone, depth head, and camera head for training, while **GeoUP Ckpts** are the final task models used for evaluation.
 
-| Stage | Checkpoint | Usage |
+| Checkpoint type | Checkpoint | Usage |
 | :---: | :--- | :--- |
-| 1 | [low_resolution.pth](https://huggingface.co/s1lencexw/GeoUP/blob/main/stage-1/low_resolution.pth) | Initialization for low-resolution inputs |
-| 1 | [high_resolution.pth](https://huggingface.co/s1lencexw/GeoUP/blob/main/stage-1/high_resolution.pth) | Initialization for high-resolution inputs |
-| 2 | [nuscenes.pth](https://huggingface.co/s1lencexw/GeoUP/blob/main/stage-2/nuscenes.pth) | Evaluate the nuScenes detection, occupancy, and depth model |
-| 2 | [multi-datasets.pth](https://huggingface.co/s1lencexw/GeoUP/blob/main/stage-2/multi-datasets.pth) | Evaluate the jointly trained multi-dataset model |
+| GeoUP Pretrain Ckpts | [low_resolution.pth](https://huggingface.co/s1lencexw/GeoUP/blob/main/stage-1/low_resolution.pth) | Initialization for low-resolution inputs |
+| GeoUP Pretrain Ckpts | [high_resolution.pth](https://huggingface.co/s1lencexw/GeoUP/blob/main/stage-1/high_resolution.pth) | Initialization for high-resolution inputs |
+| GeoUP Ckpts | [nuscenes.pth](https://huggingface.co/s1lencexw/GeoUP/blob/main/stage-2/nuscenes.pth) | Evaluate the nuScenes detection, occupancy, and depth model |
+| GeoUP Ckpts | [multi-datasets.pth](https://huggingface.co/s1lencexw/GeoUP/blob/main/stage-2/multi-datasets.pth) | Evaluate the jointly trained multi-dataset model |
 
 Install the Hugging Face CLI and download all released weights:
 
@@ -325,7 +324,7 @@ hf download s1lencexw/GeoUP \
 
 ### Maintained Configs
 
-| Recipe | Configuration | Stage 1 initialization | Stage 2 model |
+| Recipe | Configuration | GeoUP Pretrain Ckpts | GeoUP Ckpts |
 | :--- | :--- | :---: | :---: |
 | nuScenes depth + detection + occupancy, 24 epochs | [streampetr_opus_..._view_attn.py](projects/configs/GeoUP/streampetr_opus_3dppe_raydn_vggt_tune_raymap_d12_flash_bf16_672_seq_24e_16x1_womv_occseq8_seq4_view_attn.py) | `low_resolution.pth` | `nuscenes.pth` |
 | Five-dataset joint training, 50 epochs | [streampetr_3dppe_..._multi_dataset_seq4.py](projects/configs/GeoUP/streampetr_3dppe_raydn_vggt_raymap_d12_flash_bf16_960_seq_50e_64x1_womv_dep1_multi_dataset_seq4.py) | `high_resolution.pth` | `multi-datasets.pth` |
@@ -374,66 +373,6 @@ tools/dist_test.sh "$NUS_CONFIG" \
     "$NUS_CHECKPOINT" 8 \
     --format-only
 ```
-
-### Benchmark
-
-The benchmark includes data loading, model forward, and post-processing latency. Because data loading is included, `workers_per_gpu` affects the result.
-
-```bash
-NUS_CONFIG=projects/configs/GeoUP/streampetr_opus_3dppe_raydn_vggt_tune_raymap_d12_flash_bf16_672_seq_24e_16x1_womv_occseq8_seq4_view_attn.py
-
-python tools/benchmark.py "$NUS_CONFIG"
-```
-
-### Visualization
-
-#### Forward Outputs
-
-First run distributed inference and save the model outputs. The dump contains detection boxes, depth and confidence, occupancy, camera pose, metadata, and raw image paths. Add `--embed-images` when the dump must be self-contained.
-
-```bash
-NUS_CONFIG=projects/configs/GeoUP/streampetr_opus_3dppe_raydn_vggt_tune_raymap_d12_flash_bf16_672_seq_24e_16x1_womv_occseq8_seq4_view_attn.py
-NUS_CHECKPOINT=ckpts/GeoUP/stage-2/nuscenes.pth
-
-tools/dist_dump_forward_vis_data.sh \
-    "$NUS_CONFIG" "$NUS_CHECKPOINT" 8 \
-    --out work_dirs/geoup_forward_vis/forward_dump.pkl \
-    --max-samples 50 \
-    --score-thr 0.25
-```
-
-Render depth, detection, occupancy, pose, and combined panels:
-
-```bash
-python tools/vis_forward_dump.py \
-    work_dirs/geoup_forward_vis/forward_dump.pkl \
-    --out-dir work_dirs/geoup_forward_vis/rendered \
-    --score-thr 0.25 \
-    --depth-renderer pointcloud \
-    --depth-fuse-frames 4 \
-    --occ-renderer bev
-```
-
-`--occ-renderer bev` works without Mayavi. For higher-quality 3D occupancy rendering, install Mayavi/VTK and use `--occ-renderer mayavi`; on a headless Linux server, run with `QT_QPA_PLATFORM=offscreen` and `xvfb-run`. Useful selection options include `--indices 3 4 5`, `--start`, `--max-samples`, and `--best-k 20 --best-by det_top5_mean`.
-
-#### nuScenes Result Comparison
-
-Compare two formatted nuScenes detection result files and rank samples where GeoUP has a large sample-level F1 advantage:
-
-```bash
-python tools/compare_nus_results_visualize.py \
-    --ours path/to/geoup/results_nusc.json \
-    --other path/to/baseline/results_nusc.json \
-    --dataroot data/nuscenes \
-    --version v1.0-trainval \
-    --out-dir work_dirs/geoup_vs_baseline \
-    --ours-name GeoUP \
-    --other-name baseline \
-    --score-thr 0.25 \
-    --top-k 30
-```
-
-The output directory contains `selected_samples.csv`, sample-token lists, and `GT | GeoUP | baseline` comparison panels. Use `--no-vis` to generate only the ranking files. The defaults require at least three GeoUP true positives, GeoUP F1 of `0.55`, and an F1 gap of `0.20`; relax them with `--min-ours-tp`, `--min-ours-f1`, and `--min-f1-gap` when too few samples are selected. This sample-level matcher is intended for qualitative selection and does not replace official nuScenes mAP/NDS evaluation.
 
 ## 📝 Citation
 
